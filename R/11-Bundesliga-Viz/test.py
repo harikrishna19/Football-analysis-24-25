@@ -1,209 +1,256 @@
+"""Bundesliga: circular beeswarm of club points, one quarter per season.
+
+Each dot is a club's points total; its distance from the centre is the points,
+on one scale shared by every season. Within a quarter, dots with similar totals
+spread sideways so none overlap. Delete the `matplotlib.use("Agg")` line to open
+the figure in a window.
+
+Usage:
+    python test.py OUT_DIR "" standings.csv
+
+Standings CSV columns: team, GP, W, D, L, gf, ga, gd, Pts, Pos, Season
+"""
 import math
-import random
 import os
+import subprocess
 import sys
 
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
+import pandas as pd
 from matplotlib.lines import Line2D
+from matplotlib.patches import FancyBboxPatch
 
+# ---------------------------------------------------------------- settings
 OUT_DIR = sys.argv[1] if len(sys.argv) > 1 else "."
-LOGO_DIR = sys.argv[2] if len(sys.argv) > 2 and sys.argv[2] else None
-DATA_CSV = sys.argv[3] if len(sys.argv) > 3 else None
+DATA_CSV = sys.argv[3] if len(sys.argv) > 3 else "standings.csv"
+# result = subprocess.run(
+#     ["Rscript", "pull_data.R"],
+#     capture_output=True, text=True, check=True
+# )
+# print(result.stdout)  # R's console output, if you want it
 os.makedirs(OUT_DIR, exist_ok=True)
-OUT = os.path.join(OUT_DIR, "bundesliga_infographic.png")
-EXP = 1.83                      # Pythagorean exponent used for expected points
-rng = random.Random(7)
+OUT_PNG = os.path.join(OUT_DIR, "bundesliga_infographic.png")
+OUT_PDF = os.path.join(OUT_DIR, "bundesliga_infographic.pdf")
 
-# Clockwise from top-right: chronological order
-SEASONS = ["2022/23", "2023/24", "2024/25", "2025/26"]
+SEASONS = ["2022", "2023", "2024", "2025"]   # clockwise from the top-right quarter
+LIVE_SEASON = "2026"                          # still in progress
 
-# Top 3 and bottom 3 (name, pts, gf, ga, wins, draws) - illustrative dummy data
-TOP = {
-    "2022/23": [("Bayern", 71, 55, 36, 22, 5), ("Dortmund", 71, 59, 40, 22, 5), ("Frankfurt", 68, 59, 34, 19, 11)],
-    "2023/24": [("Leverkusen", 90, 73, 28, 28, 6), ("Leipzig", 73, 63, 38, 22, 7), ("Stuttgart", 73, 63, 41, 22, 7)],
-    "2024/25": [("Bayern", 82, 65, 30, 25, 7), ("Leipzig", 75, 56, 29, 22, 9), ("Dortmund", 73, 57, 36, 22, 7)],
-    "2025/26": [("Bayern", 79, 62, 26, 23, 10), ("Dortmund", 77, 60, 34, 22, 11), ("Leverkusen", 76, 60, 32, 23, 7)],
-}
-BOTTOM = {
-    "2022/23": [("Bochum", 28, 30, 60, 6, 10), ("Kiel", 27, 33, 58, 7, 6), ("St. Pauli", 26, 31, 63, 6, 8)],
-    "2023/24": [("Bochum", 28, 35, 60, 7, 7), ("Kiel", 26, 33, 62, 6, 8), ("St. Pauli", 21, 28, 63, 5, 6)],
-    "2024/25": [("Bochum", 35, 40, 58, 9, 8), ("Kiel", 29, 36, 60, 8, 5), ("St. Pauli", 26, 34, 65, 7, 5)],
-    "2025/26": [("St. Pauli", 35, 41, 57, 9, 8), ("Heidenheim", 30, 38, 59, 8, 6), ("Kiel", 25, 33, 66, 7, 4)],
-}
-# Mid-table (12 clubs per season): name, points; goals/record are generated
-MID = {
-    "2022/23": [("Leverkusen", 62), ("Freiburg", 60), ("Leipzig", 58), ("Union", 57), ("Wolfsburg", 56),
-                ("Gladbach", 55), ("Hoffenheim", 54), ("Köln", 52), ("Mainz", 50), ("Stuttgart", 49),
-                ("Augsburg", 47), ("Bremen", 46)],
-    "2023/24": [("Dortmund", 62), ("Frankfurt", 60), ("Hoffenheim", 53), ("Heidenheim", 51), ("Bremen", 50),
-                ("Freiburg", 48), ("Augsburg", 47), ("Wolfsburg", 46), ("Gladbach", 44), ("Mainz", 42),
-                ("Köln", 40), ("Union", 39)],
-    "2024/25": [("Leverkusen", 70), ("Frankfurt", 64), ("Stuttgart", 61), ("Hoffenheim", 57), ("Freiburg", 55),
-                ("Gladbach", 52), ("Heidenheim", 50), ("Mainz", 48), ("Wolfsburg", 46), ("Augsburg", 45),
-                ("Union", 43), ("Bremen", 42)],
-    "2025/26": [("Leipzig", 70), ("Stuttgart", 66), ("Frankfurt", 62), ("Hoffenheim", 58), ("Freiburg", 56),
-                ("Gladbach", 53), ("Mainz", 50), ("Union", 49), ("Wolfsburg", 47), ("Augsburg", 45),
-                ("Köln", 43), ("Bremen", 41)],
-}
-# Extra season facts (dummy except the champion home figures, which match the original chart)
-INFO = {
-    "2022/23": dict(run=11, hgf=30, hw=71),
-    "2023/24": dict(run=34, hgf=43, hw=94),
-    "2024/25": dict(run=14, hgf=36, hw=71),
-    "2025/26": dict(run=9, hgf=33, hw=71),
-}
+# Light palette
+BG = "#FAFAF7"
+CARD = "#FFFFFF"
+GRID = "#E2E8F0"
+SPOKE = "#CBD5E1"
+INK = "#0F172A"
+MUTED = "#475569"
+COL_CHAMP = "#D97706"
+COL_CL = "#0F9D8A"
+COL_MID = "#94A3B8"
+COL_REL = "#E11D48"
+ACCENT = "#4F46E5"   # season average and card accent
+
+plt.rcParams.update({"font.family": "DejaVu Sans"})
+
+# ---------------------------------------------------------------- data
+if not os.path.exists(DATA_CSV):
+    sys.exit(f"Data file not found: {DATA_CSV}")
+df = pd.read_csv(DATA_CSV)
+df.columns = df.columns.str.strip()
+missing = [c for c in ["team", "Pts", "Pos", "Season"] if c not in df.columns]
+if missing:
+    sys.exit(f"Missing columns in {DATA_CSV}: {missing}")
+df["team"] = df["team"].astype(str).str.strip()
+df["Season"] = df["Season"].astype(str).str.strip()
+df = df[df["Season"].isin(SEASONS)]
+
+absent = [s for s in SEASONS if s not in set(df["Season"])]
+if absent:
+    sys.exit(f"Seasons missing from the data: {absent}")
+
+PMAX = int(np.ceil((df["Pts"].max() + 5) / 10) * 10)   # outer ring, shared by all seasons
+R_MAX = 7.0                                            # radius of PMAX points
+K = 0.08                                               # radius per point, same for every season
 
 
-def make(name, pts, gf, ga, w, d):
-    gd = gf - ga
-    losses = 34 - w - d
-    p = gf ** EXP / (gf ** EXP + ga ** EXP)
-    xpts = 3 * 34 * p
-    return dict(name=name, pts=pts, gf=gf, ga=ga, gd=gd, w=w, d=d, l=losses,
-                wp=w / 34 * 100, xpts=xpts, dx=pts - xpts)
+def ring_value(points):
+    """Snap a points total to its ring: the nearest multiple of 10 (exact 5s go to the even ten)."""
+    return round(points / 10) * 10
+SEASON_R = R_MAX + 1.4
+YLIM = SEASON_R + 0.8
+QUARTER = math.pi / 2
+HALF_SPREAD = math.radians(24)   # how far a swarm may spread from its quarter's centre
+MIN_DIST = 0.34                  # minimum gap between dot centres (data units)
+AX_BOX = [0.07, 0.10, 0.44, 0.78]  # left, bottom, width, height of the circle (figure fraction)
 
 
-def build(season):
-    clubs = [make(*row) for row in TOP[season] + BOTTOM[season]]
-    for name, pts in MID[season]:
-        d = rng.randint(4, 11)
-        w = (pts - d) // 3
-        d = pts - 3 * w
-        gf = round(18 + pts * 0.55 + rng.randint(-4, 4))
-        ga = round(45 - pts * 0.25 + rng.randint(-4, 4))
-        clubs.append(make(name, pts, gf, ga, w, d))
-    clubs.sort(key=lambda c: -c["pts"])   # stable: ties keep listed order
-    assert len(clubs) == 18
-    return clubs
+def season_table(season):
+    rows = df[df["Season"] == season].sort_values("Pos")
+    return rows.to_dict("records")  # index 0 = 1st place
 
 
-def theta_for(q, idx):
-    return math.radians(q * 90 + 7 + idx * (76 / 17))
+def swarm(clubs, q):
+    """Place each dot in its quarter, nudging it sideways until it no longer overlaps."""
+    centre = q * QUARTER + QUARTER / 2
+    step = math.radians(0.6)
+    placed = []     # (x, y) of dots already placed
+    angles = {}
+    # highest totals first, so leaders keep the centre of their quarter
+    for k in sorted(range(len(clubs)), key=lambda i: -clubs[i]["Pts"]):
+        r = ring_value(clubs[k]["Pts"]) * K
+        chosen = None
+        for n_step in range(0, 400):
+            offset = ((n_step + 1) // 2) * step * (1 if n_step % 2 else -1)
+            if n_step == 0:
+                offset = 0.0
+            if abs(offset) > HALF_SPREAD:
+                break
+            theta = centre + offset
+            x, y = r * math.sin(theta), r * math.cos(theta)
+            if all(math.hypot(x - px, y - py) >= MIN_DIST for px, py in placed):
+                chosen = theta
+                placed.append((x, y))
+                break
+        if chosen is None:  # too crowded: fall back to the centre of the quarter
+            chosen = centre
+            placed.append((r * math.sin(centre), r * math.cos(centre)))
+        angles[k] = chosen
+    return angles
 
 
-def R(p):
-    return 0.25 + 0.6 * (p - 20) / 70
+def colour_for(k, n):
+    if k == 0:
+        return COL_CHAMP
+    if k <= 3:
+        return COL_CL
+    if k >= n - 3:
+        return COL_REL
+    return COL_MID
 
 
-COL_CHAMP = "#E08A1E"
-COL_CL = "#059669"
-COL_MID = "#9CA3AF"
-COL_REL = "#DC2626"
+# ---------------------------------------------------------------- figure
+fig = plt.figure(figsize=(13, 8), facecolor=BG)
 
-fig = plt.figure(figsize=(12, 12), dpi=200, facecolor="white")
-ax = fig.add_axes([0.2, 0.19, 0.6, 0.6], projection="polar")
+# left: the circular swarm
+ax = fig.add_axes(AX_BOX, projection="polar")
+ax.set_facecolor(CARD)
 ax.set_theta_zero_location("N")
 ax.set_theta_direction(-1)
-ax.set_ylim(0, 1.22)
+ax.set_ylim(0, YLIM)
 ax.set_xticks([])
-ax.set_rgrids([R(30), R(50), R(70), R(90)], labels=["30", "50", "70", "90"], fontsize=8, color="#6B7280")
-ax.yaxis.grid(True, color="#E5E7EB", linewidth=1)
-ax.spines["polar"].set_color("#E5E7EB")
+ax.set_yticks([])
+ax.grid(False)
+ax.spines["polar"].set_color(SPOKE)
 
-all_blocks = {}
+rings = list(range(10, PMAX + 1, 10))
+for t in rings:
+    circle = np.linspace(0, 2 * np.pi, 240)
+    # drawn above the shaded quarters, so the grid shows in every quarter
+    ax.plot(circle, np.full(240, t * K), color="#CBD5E1", lw=0.9, zorder=0.5)
+# the same scale is printed on all four spokes, so every quarter can be read
+for t in rings:
+    for spoke in (0, math.pi / 2, math.pi, 3 * math.pi / 2):
+        ax.text(spoke, t * K, str(t), ha="center", va="center", fontsize=7.5, color=MUTED,
+                zorder=7, bbox=dict(boxstyle="round,pad=0.12", fc=CARD, ec="none"))
+
 for q, season in enumerate(SEASONS):
-    clubs = build(season)
+    clubs = season_table(season)
+    n = len(clubs)
+    angles = swarm(clubs, q)
+
+    if q % 2 == 0:  # soft shading on alternate quarters
+        ax.bar(q * QUARTER + QUARTER / 2, PMAX * K + 0.5, width=QUARTER, bottom=0,
+               color="#F1F5F9", linewidth=0, zorder=0)
+    ax.plot([q * QUARTER, q * QUARTER], [0, PMAX * K + 0.5], color=SPOKE, lw=1.0,
+            ls=(0, (3, 3)), zorder=1)
+
+    # season average as a dashed arc across the quarter
+    mean_pts = np.mean([c["Pts"] for c in clubs])
+    arc = np.linspace(q * QUARTER, (q + 1) * QUARTER, 80)
+    ax.plot(arc, np.full(80, mean_pts * K), color=ACCENT, lw=1.6, ls=(0, (4, 2)), zorder=3)
+
     for k, c in enumerate(clubs):
-        c["idx"] = 17 - k
-        c["theta"] = theta_for(q, c["idx"])
-        c["r"] = R(c["pts"])
+        theta = angles[k]
+        r = ring_value(c["Pts"]) * K
+        colour = colour_for(k, n)
+        ax.scatter(theta, r, s=340, c=colour, alpha=0.18, linewidths=0, zorder=4)
+        ax.scatter(theta, r, s=72, c=colour, edgecolors=CARD, linewidths=0.8, zorder=5)
 
-    # divider between seasons
-    t0 = math.radians(q * 90)
-    ax.plot([t0, t0], [0, 1.2], ls="--", color="#D1D5DB", lw=0.8, zorder=0)
+    # name the leader just beyond its dot
+    ax.text(angles[0], ring_value(clubs[0]["Pts"]) * K + 0.45, clubs[0]["team"], ha="center", va="center",
+            fontsize=8.5, fontweight="bold", color=COL_CHAMP, zorder=6,
+            bbox=dict(boxstyle="round,pad=0.15", fc=CARD, ec="none", alpha=0.9))
 
-    # shaded bands: CL places (top) and relegation places (bottom)
-    lo, hi = theta_for(q, 15) - math.radians(2.2), theta_for(q, 17) + math.radians(2.2)
-    ax.bar((lo + hi) / 2, 1.2, width=hi - lo, bottom=0, color="#10B981", alpha=0.10, linewidth=0, zorder=0)
-    lo, hi = theta_for(q, 0) - math.radians(2.2), theta_for(q, 2) + math.radians(2.2)
-    ax.bar((lo + hi) / 2, 1.2, width=hi - lo, bottom=0, color="#EF4444", alpha=0.08, linewidth=0, zorder=0)
+    # season label outside the circle, centred on its quarter
+    label = season + (" · to date" if season == LIVE_SEASON else "")
+    ax.text(q * QUARTER + QUARTER / 2, SEASON_R, label, ha="center", va="center",
+            fontsize=13, fontweight="bold", color=INK, zorder=6)
+# 
+right: season summary cards
+panel = fig.add_axes([0.53, 0.08, 0.45, 0.80])
+panel.set_xlim(0, 1)
+panel.set_ylim(0, 1)
+panel.axis("off")
 
-    # survival line: points of the 15th-placed club
-    s15 = clubs[14]["pts"]
-    th = np.linspace(q * math.pi / 2, q * math.pi / 2 + math.pi / 2, 60)
-    ax.plot(th, [R(s15)] * 60, ls=(0, (2, 2)), color="#B45309", lw=1, zorder=2)
+CARD_H = 0.205
+for i, season in enumerate(SEASONS):
+    clubs = season_table(season)
+    n = len(clubs)
+    mean_pts = np.mean([c["Pts"] for c in clubs])
+    margin = clubs[0]["Pts"] - clubs[1]["Pts"]
+    top = 0.97 - i * (CARD_H + 0.025)
+    bottom = top - CARD_H
 
-    # title margin bracket between 1st and 2nd
-    th1, th2 = clubs[0]["theta"], clubs[1]["theta"]
-    margin = clubs[0]["pts"] - clubs[1]["pts"]
-    ax.plot(np.linspace(th2, th1, 30), [1.1] * 30, color="#374151", lw=1.1, zorder=3)
-    ax.text((th1 + th2) / 2, 1.13, f"+{margin}" if margin else "tie", ha="center", va="bottom",
-            fontsize=9, fontweight="bold", color="#374151")
+    panel.add_patch(FancyBboxPatch((0.0, bottom), 1.0, CARD_H,
+                                   boxstyle="round,pad=0,rounding_size=0.02",
+                                   fc=CARD, ec=GRID, lw=1.0))
+    panel.add_patch(FancyBboxPatch((0.0, bottom), 0.012, CARD_H, boxstyle="square,pad=0",
+                                   fc=ACCENT, ec="none"))
 
-    # dots
-    for k, c in enumerate(clubs):
-        size = float(np.clip(70 + 3.5 * c["gd"], 40, 260))
-        if k == 0:
-            color = COL_CHAMP
-        elif k <= 3:
-            color = COL_CL
-        elif k >= 15:
-            color = COL_REL
-        else:
-            color = COL_MID
-        ax.scatter(c["theta"], c["r"], s=size, c=color, edgecolors="white", linewidths=1.2, zorder=4)
-        if c["l"] == 0:   # unbeaten halo
-            ax.scatter(c["theta"], c["r"], s=size * 1.9, facecolors="none", edgecolors="#D4A017",
-                       linewidths=2.2, zorder=5)
-        if k == 0:
-            ax.text(c["theta"], c["r"] + 0.09, c["name"], ha="center", va="bottom", fontsize=7.5,
-                    color="#111827", zorder=6)
+    title = season + (" · to date" if season == LIVE_SEASON else "")
+    panel.text(0.04, top - 0.045, title, fontsize=14, fontweight="bold", color=INK, va="center")
+    panel.text(0.96, top - 0.045, f"avg {mean_pts:.0f} pts", fontsize=10, color=MUTED,
+               va="center", ha="right")
 
-    # text block content
-    header = f"{'Club':<13}{'Pts':>4}{'GF':>4}{'GA':>4}{'GD':>5}{'Win%':>6}{'xΔ':>6}"
-    lines = [season, header]
-    for k, c in enumerate(clubs[:3], 1):
-        lines.append(f"{k}. {c['name']:<10}{c['pts']:>4}{c['gf']:>4}{c['ga']:>4}"
-                     f"{c['gd']:>+5}{c['wp']:>5.0f}%{c['dx']:>+6.1f}")
-    lines.append(f"Title margin: {'tied on points' if margin == 0 else f'+{margin} pts'}")
-    if clubs[0]["l"] == 0:
-        lines.append(f"Unbeaten all season: {clubs[0]['w']}W {clubs[0]['d']}D 0L")
-    else:
-        lines.append(f"Longest unbeaten run: {INFO[season]['run']} games")
-    lines.append(f"Champion home: GF {INFO[season]['hgf']}, home win {INFO[season]['hw']}%")
-    lines.append(f"Survival line (15th): {s15} pts")
-    lines.append("Relegated: " + ", ".join(f"{c['name']} {c['pts']}" for c in clubs[15:]))
-    all_blocks[season] = "\n".join(lines)
+    lead = clubs[0]
+    tie_text = "level on points" if margin == 0 else f"+{margin} pts"
+    panel.text(0.04, top - 0.105, f"Leader: {lead['team']} ({lead['Pts']} pts), {tie_text}",
+               fontsize=10.5, color=INK, va="center")
 
-POS = {
-    "2025/26": (0.03, 0.885, "left", "top"),
-    "2022/23": (0.97, 0.885, "right", "top"),
-    "2024/25": (0.03, 0.12, "left", "bottom"),
-    "2023/24": (0.97, 0.12, "right", "bottom"),
-}
-for season, (x, y, ha, va) in POS.items():
-    fig.text(x, y, all_blocks[season], family="monospace", fontsize=7.6, ha=ha, va=va, linespacing=1.45,
-             bbox=dict(boxstyle="round,pad=0.6", fc="#F8FAFC", ec="#D1D5DB"))
+    bottom_three = clubs[n - 3:]
+    bottom_text = ",  ".join(f"{c['team']} {c['Pts']}" for c in bottom_three)
+    panel.text(0.04, top - 0.160, f"Bottom three: {bottom_text}", fontsize=9.5, color=COL_REL,
+               va="center")
 
-fig.text(0.5, 0.49, "One quadrant per season\nClockwise = more points\nDot size = goal difference",
-         ha="center", va="center", fontsize=9, color="#6B7280", linespacing=1.6)
-
-fig.text(0.03, 0.975, "Bundesliga title races and competitive tiers", fontsize=20, fontweight="bold",
-         color="#1F2937", va="top")
-fig.text(0.03, 0.935, "Points, goal difference and expected points across four seasons. "
-         "Colour shows final league place.", fontsize=10.5, color="#6B7280", va="top")
+# ---------------------------------------------------------------- header, legend, footer
+fig.text(0.04, 0.955, "Bundesliga 2023–2026: points by club", fontsize=20,
+         fontweight="bold", color=INK, va="top")
+fig.text(0.04, 0.915, "Each dot is a club's points total. Distance from the centre = points, "
+         "on one scale for every season.",
+         fontsize=10, color=MUTED, va="top")
 
 handles = [
-    Line2D([], [], marker="o", ls="", color=COL_CHAMP, markersize=9, label="Champion"),
-    Line2D([], [], marker="o", ls="", color=COL_CL, markersize=9, label="Champions League place (2nd–4th)"),
-    Line2D([], [], marker="o", ls="", color=COL_MID, markersize=9, label="Mid-table (5th–15th)"),
-    Line2D([], [], marker="o", ls="", color=COL_REL, markersize=9, label="Relegated (16th–18th)"),
-    Line2D([], [], marker="o", ls="", mfc="none", mec="#D4A017", mew=2, markersize=13, label="Unbeaten season"),
-    Line2D([], [], ls=(0, (2, 2)), color="#B45309", label="Survival line (15th-place points)"),
-    Line2D([], [], color="#374151", label="Title margin (1st vs 2nd)"),
+    Line2D([], [], marker="o", ls="", markerfacecolor=COL_CHAMP, markeredgecolor="none",
+           markersize=8, label="Leader"),
+    Line2D([], [], marker="o", ls="", markerfacecolor=COL_CL, markeredgecolor="none",
+           markersize=8, label="Champions League (2nd–4th)"),
+    Line2D([], [], marker="o", ls="", markerfacecolor=COL_MID, markeredgecolor="none",
+           markersize=8, label="Mid-table"),
+    Line2D([], [], marker="o", ls="", markerfacecolor=COL_REL, markeredgecolor="none",
+           markersize=8, label="Bottom three (16th–18th)"),
+    Line2D([], [], color=ACCENT, lw=1.6, ls="--", label="Season average"),
 ]
-fig.legend(handles=handles, loc="lower center", bbox_to_anchor=(0.5, 0.045), ncol=4, frameon=False,
-           fontsize=8.5)
+leg = fig.legend(handles=handles, loc="lower center", bbox_to_anchor=(0.5, 0.035), ncol=5,
+                 frameon=False, fontsize=8.5)
+for text in leg.get_texts():
+    text.set_color(INK)
 
-fig.text(0.03, 0.012, "xΔ = actual points minus expected points from goals scored/conceded "
-         "(Pythagorean, exponent 1.83). Win % = wins / 34. Illustrative dummy data, not official standings.",
-         fontsize=7.8, style="italic", color="#6B7280")
+fig.text(0.04, 0.01, f"Source: standings data. Each dot sits on the nearest 10-point ring "
+         f"(10–{PMAX}), same scale in every quarter. Season {LIVE_SEASON} is still in progress.",
+         fontsize=8, style="italic", color=MUTED)
 
-fig.savefig(OUT, dpi=200, facecolor="white")
-
-for season in SEASONS:
-    print(all_blocks[season])
-    print()
+fig.savefig(OUT_PNG, dpi=200, facecolor=BG)
+fig.savefig(OUT_PDF, facecolor=BG)
+print("saved", OUT_PNG, OUT_PDF)
+plt.show()  # opens a window when a GUI backend is active

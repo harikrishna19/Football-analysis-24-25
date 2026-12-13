@@ -1,331 +1,288 @@
-"""Bundesliga publication infographic v4 (layout draft; dummy data unless a CSV is given).
+"""Bundesliga 2026 publication infographic: circular dot plot of points (2023-2026)
+and the current 2026 table, built from the standings CSV.
 
 Usage:
-    python bundesliga_infographic_v4.py                          # current folder, dummy data
-    python bundesliga_infographic_v4.py OUT_DIR                  # save to OUT_DIR
-    python bundesliga_infographic_v4.py OUT_DIR LOGO_DIR         # add club logos
-    python bundesliga_infographic_v4.py OUT_DIR LOGO_DIR DATA.csv  # use real results
+    python reprex.py OUT_DIR "" standings.csv
 
-Real results CSV: one row per match with columns
-    md,home,away,hg,ag
-where md = matchday (1, 2, ...), home/away = club names exactly as in CLUBS,
-hg/ag = home and away goals.
-
-Logo files: one PNG per club in LOGO_DIR, named e.g. bayern.png, st_pauli.png.
-Clubs without a logo get a coloured badge with initials.
+Standings CSV columns: team, GP, W, D, L, gf, ga, gd, Pts, Pos, Season
 """
+import math
 import os
+import subprocess
 import sys
+
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
-import matplotlib.pyplot as plt
 from matplotlib.gridspec import GridSpec
-from matplotlib.image import imread
-from matplotlib.offsetbox import AnnotationBbox, OffsetImage
-from matplotlib.patches import FancyBboxPatch, Rectangle
 from matplotlib.lines import Line2D
+from matplotlib.patches import FancyBboxPatch, Rectangle
 
 # ---------------------------------------------------------------- settings
-SEED = 2026
-SEASON = "2026/27"
-SEASON_MATCHDAYS = 34
-PUB_DATE = "18.12.2026"
-SOURCE_NOTE = "DUMMY DATA: layout draft only. Replace with the official results source."
-
 OUT_DIR = sys.argv[1] if len(sys.argv) > 1 else "."
-LOGO_DIR = sys.argv[2] if len(sys.argv) > 2 else None
-DATA_CSV = sys.argv[3] if len(sys.argv) > 3 else None
+DATA_CSV = sys.argv[3] if len(sys.argv) > 3 else "standings.csv"
+result = subprocess.run(
+    ["Rscript", "pull_data.R"],
+    capture_output=True, text=True, check=True
+)
+print(result.stdout)  # R's console output, if you want it
 os.makedirs(OUT_DIR, exist_ok=True)
 OUT_PNG = os.path.join(OUT_DIR, "bundesliga_infographic.png")
 OUT_PDF = os.path.join(OUT_DIR, "bundesliga_infographic.pdf")
 
-# Club colours: approximate primary colours. Check each against brand guidelines
-# and edit here. Columns: name, fill, edge (outline), 3-letter badge label.
-CLUBS = [
-    ("Bayern",       "#DC052D", "#DC052D", "FCB"),
-    ("Dortmund",     "#FDE100", "#1B1F24", "BVB"),
-    ("Leverkusen",   "#1A1A1A", "#E32221", "B04"),
-    ("Leipzig",      "#DD0741", "#DD0741", "RBL"),
-    ("Stuttgart",    "#FFFFFF", "#E32219", "VfB"),
-    ("Frankfurt",    "#E1000F", "#1B1F24", "SGE"),
-    ("Freiburg",     "#5C5C5C", "#E32219", "SCF"),
-    ("Wolfsburg",    "#65B32E", "#65B32E", "WOB"),
-    ("Gladbach",     "#8C8C8C", "#1B1F24", "BMG"),
-    ("Union Berlin", "#EB1923", "#1B1F24", "FCU"),
-    ("Werder",       "#1D9053", "#1D9053", "SVW"),
-    ("Hoffenheim",   "#1961B5", "#1B1F24", "TSG"),
-    ("Mainz",        "#C3141E", "#1B1F24", "M05"),
-    ("Augsburg",     "#BA3A26", "#1B1F24", "FCA"),
-    ("Heidenheim",   "#0A2F6B", "#E30613", "FCH"),
-    ("Bochum",       "#005CA9", "#1B1F24", "BOC"),
-    ("St. Pauli",    "#6E4B2A", "#1B1F24", "FCSP"),
-    ("Kiel",         "#005BAC", "#FFFFFF", "KSV"),
-]
-NAMES = [c[0] for c in CLUBS]
-FILL = {i: c[1] for i, c in enumerate(CLUBS)}
-EDGE = {i: c[2] for i, c in enumerate(CLUBS)}
-SHORT = {i: c[3] for i, c in enumerate(CLUBS)}
-N = len(NAMES)
-HIGHLIGHT = {0, 1, 2}                 # Bayern, Dortmund, Leverkusen (per sketch)
+SEASONS = ["2023", "2024", "2025", "2026"]   # clockwise from the top-right quarter
+LIVE = "2026"                                 # the season in progress: table and cards use this
+SEASON_MATCHDAYS = 34
 
-ACCENT = "#C8102E"
-INK = "#1B1F24"
-MUTED = "#6B7280"
-BAND = "#F3F4F6"
-BG = "#FBFAF7"
+BG = "#FAFAF7"
+CARD = "#FFFFFF"
+GRID = "#E2E8F0"
+RING = "#CBD5E1"
+SPOKE = "#CBD5E1"
+INK = "#0F172A"
+MUTED = "#475569"
+COL_CHAMP = "#D97706"
+COL_CL = "#0F9D8A"
+COL_MID = "#94A3B8"
+COL_REL = "#E11D48"
+ACCENT = "#4F46E5"
+HIGHLIGHT_ROW = "#EEF2FF"
 
 plt.rcParams.update({"font.family": "DejaVu Sans"})
 
-
 # ---------------------------------------------------------------- data
-def dummy_matches():
-    rng = np.random.default_rng(SEED)
-    q = np.linspace(1.0, 0.0, N)      # dummy underlying strength, Bayern strongest
-    attack = 1.0 + 0.9 * q + rng.normal(0, 0.08, N)
-    concede = 1.5 - 0.6 * q + rng.normal(0, 0.08, N)
-    matches = []
-    for md in range(17):
-        perm = rng.permutation(N)
-        for h, a in zip(perm[0::2], perm[1::2]):
-            lam_h = attack[h] * concede[a] / 1.2
-            lam_a = attack[a] * concede[h] / 1.2
-            matches.append((md + 1, h, a, rng.poisson(lam_h), rng.poisson(lam_a)))
-    return pd.DataFrame(matches, columns=["md", "home", "away", "hg", "ag"])
+if not os.path.exists(DATA_CSV):
+    sys.exit(f"Data file not found: {DATA_CSV}")
+df = pd.read_csv(DATA_CSV)
+df.columns = df.columns.str.strip()
+REQUIRED = ["team", "GP", "W", "D", "L", "gf", "ga", "gd", "Pts", "Pos", "Season"]
+missing = [c for c in REQUIRED if c not in df.columns]
+if missing:
+    sys.exit(f"Missing columns in {DATA_CSV}: {missing}")
+df["team"] = df["team"].astype(str).str.strip()
+df["Season"] = df["Season"].astype(str).str.strip()
+df = df[df["Season"].isin(SEASONS)]
+absent = [s for s in SEASONS if s not in set(df["Season"])]
+if absent:
+    sys.exit(f"Seasons missing from the data: {absent}")
+
+cur = df[df["Season"] == LIVE].sort_values("Pos").reset_index(drop=True)
+MATCHDAYS = int(cur["GP"].max())
+
+PMAX = int(np.ceil((df["Pts"].max() + 5) / 10) * 10)   # outer ring, shared by all seasons
+K = 0.08                                               # radius per point, same for every season
+SEASON_R = PMAX * K + 1.4
+YLIM = SEASON_R + 0.8
+QUARTER = math.pi / 2
+HALF_SPREAD = math.radians(24)
+MIN_DIST = 0.34
+AX_BOX = [0.07, 0.10, 0.44, 0.78]
 
 
-def load_matches():
-    if not DATA_CSV:
-        return dummy_matches()
-    df = pd.read_csv(DATA_CSV)
-    index = {name: i for i, name in enumerate(NAMES)}
-    unknown = (set(df["home"]) | set(df["away"])) - set(NAMES)
-    if unknown:
-        raise ValueError(f"Club names not in CLUBS: {sorted(unknown)}")
-    df["home"] = df["home"].map(index)
-    df["away"] = df["away"].map(index)
-    return df[["md", "home", "away", "hg", "ag"]]
+def ring_value(points):
+    """Snap a points total to its ring: the nearest multiple of 10 (exact 5s go to the even ten)."""
+    return round(points / 10) * 10
 
 
-M = load_matches()
-MATCHDAYS = int(M.md.max())
-
-rows = []
-for r in M.itertuples():
-    rows.append(dict(md=r.md, team=r.home, opp=r.away, gf=r.hg, ga=r.ag))
-    rows.append(dict(md=r.md, team=r.away, opp=r.home, gf=r.ag, ga=r.hg))
-LM = pd.DataFrame(rows)               # one row per club per match
-LM["res"] = np.where(LM.gf > LM.ga, "W", np.where(LM.gf == LM.ga, "D", "L"))
-LM["pts"] = LM.res.map({"W": 3, "D": 1, "L": 0})
-
-T = (LM.groupby("team").agg(
-        P=("res", "size"),
-        W=("res", lambda s: int((s == "W").sum())),
-        D=("res", lambda s: int((s == "D").sum())),
-        L=("res", lambda s: int((s == "L").sum())),
-        GF=("gf", "sum"), GA=("ga", "sum"), Pts=("pts", "sum"))
-     .reset_index())
-T["GD"] = T.GF - T.GA
-T["Team"] = T.team.map(lambda i: NAMES[i])
-T = T.sort_values(["Pts", "GD", "GF"], ascending=False).reset_index(drop=True)
-T.insert(0, "Pos", range(1, len(T) + 1))
-
-# ---------------------------------------------------------------- derived stats
-n_matches = len(M)
-total_goals = int(M.hg.sum() + M.ag.sum())
-goals_pm = total_goals / n_matches
-home_win = (M.hg > M.ag).mean() * 100
-draw_pct = (M.hg == M.ag).mean() * 100
-clean_sheets = int((LM.ga == 0).sum())
-
-top = T.iloc[0]
-most = T.sort_values("GF", ascending=False).iloc[0]
-best_def = T.sort_values("GA").iloc[0]
-gf_tied = T[T.GF == most.GF].Team.tolist()
-bm = (M.assign(m=(M.hg - M.ag).abs())
-        .sort_values(["m", "md"], ascending=[False, True]).iloc[0])
-if bm.hg >= bm.ag:
-    bm_win, bm_lose, bm_score = NAMES[bm.home], NAMES[bm.away], f"{bm.hg}–{bm.ag}"
-else:
-    bm_win, bm_lose, bm_score = NAMES[bm.away], NAMES[bm.home], f"{bm.ag}–{bm.hg}"
+def season_table(season):
+    rows = df[df["Season"] == season].sort_values("Pos")
+    return rows.to_dict("records")  # index 0 = 1st place
 
 
-# ---------------------------------------------------------------- helpers
+def swarm(clubs, q):
+    """Place each dot in its quarter, nudging it sideways until it no longer overlaps."""
+    centre = q * QUARTER + QUARTER / 2
+    step = math.radians(0.6)
+    placed = []
+    angles = {}
+    for k in sorted(range(len(clubs)), key=lambda i: -clubs[i]["Pts"]):
+        r = ring_value(clubs[k]["Pts"]) * K
+        chosen = None
+        for n_step in range(0, 400):
+            offset = ((n_step + 1) // 2) * step * (1 if n_step % 2 else -1)
+            if n_step == 0:
+                offset = 0.0
+            if abs(offset) > HALF_SPREAD:
+                break
+            theta = centre + offset
+            x, y = r * math.sin(theta), r * math.cos(theta)
+            if all(math.hypot(x - px, y - py) >= MIN_DIST for px, py in placed):
+                chosen = theta
+                placed.append((x, y))
+                break
+        if chosen is None:
+            chosen = centre
+            placed.append((r * math.sin(centre), r * math.cos(centre)))
+        angles[k] = chosen
+    return angles
+
+
+def colour_for(k, n):
+    if k == 0:
+        return COL_CHAMP
+    if k <= 3:
+        return COL_CL
+    if k >= n - 3:
+        return COL_REL
+    return COL_MID
+
+
 def card(ax, x, w, value, label, detail, accent=False):
     ax.add_patch(FancyBboxPatch((x, 0.04), w, 0.92, boxstyle="square,pad=0",
-                                fc="white", ec="#E3E6EB", lw=1))
+                                fc="white", ec=GRID, lw=1))
     ax.add_patch(FancyBboxPatch((x, 0.04), 0.012, 0.92, boxstyle="square,pad=0",
                                 fc=ACCENT, ec="none"))
-    ax.text(x + 0.03, 0.66, value, fontsize=26, fontweight="bold",
+    ax.text(x + 0.03, 0.72, value, fontsize=20, fontweight="bold",
             color=ACCENT if accent else INK, va="center")
-    ax.text(x + 0.03, 0.36, label, fontsize=11.5, fontweight="bold", color=INK, va="center")
-    ax.text(x + 0.03, 0.17, detail, fontsize=9.5, color=MUTED, va="center")
-
-
-def ink_on(hex_colour):
-    h = hex_colour.lstrip("#")
-    r, g, b = int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16)
-    return INK if (0.299 * r + 0.587 * g + 0.114 * b) > 160 else "white"
-
-
-def logo_path(name):
-    if not LOGO_DIR:
-        return None
-    slug = name.lower().replace(" ", "_").replace(".", "")
-    for ext in (".png", ".jpg", ".jpeg"):
-        p = os.path.join(LOGO_DIR, slug + ext)
-        if os.path.exists(p):
-            return p
-    return None
-
-
-# Radial scale: square-root, so the 0–2 goal range (most matches) gets more room.
-R0 = 1.2          # radius of 0 goals
-S = 2.0           # radial spacing factor
-
-
-def rad(goals):
-    return R0 + S * np.sqrt(goals)
+    ax.text(x + 0.03, 0.44, label, fontsize=10, fontweight="bold", color=INK, va="center")
+    ax.text(x + 0.03, 0.2, detail, fontsize=8.5, color=MUTED, va="center")
 
 
 # ---------------------------------------------------------------- figure
-fig = plt.figure(figsize=(14, 22), facecolor=BG)
+fig = plt.figure(figsize=(14, 23), facecolor=BG)
 gs = GridSpec(6, 2, figure=fig,
-              height_ratios=[0.9, 0.5, 0.8, 7.4, 5.6, 1.0],
-              width_ratios=[1.4, 1.0],
-              hspace=0.22, wspace=0.08,
-              left=0.07, right=0.95, top=0.975, bottom=0.045)
+              height_ratios=[1.3, 0.5, 1.5, 7.4, 5.6, 1.5],
+              width_ratios=[1.6, 1.0],
+              hspace=0.3, wspace=0.08,
+              left=0.06, right=0.94, top=0.975, bottom=0.04)
 
-# C1 — title & subtitle
+# C1 — title
 ax_t = fig.add_subplot(gs[0, :])
 ax_t.set_xlim(0, 1)
 ax_t.set_ylim(0, 1)
 ax_t.axis("off")
-ax_t.text(0, 0.86, f"BUNDESLIGA {SEASON}  ·  MATCHDAYS 1–{MATCHDAYS}", fontsize=12,
+ax_t.text(0, 0.80, f"BUNDESLIGA 2026/27  ·  MATCHDAY {MATCHDAYS} (TO DATE)", fontsize=12,
           color=ACCENT, fontweight="bold")
-ax_t.text(0, 0.46, "Goals, Points & Defence at the Halfway Mark", fontsize=34,
+ax_t.text(0, 0.40, f"Points & the Table, {LIVE}/27 to Date", fontsize=30,
           fontweight="bold", color=INK, va="center")
-ax_t.text(0, 0.12, f"Scoring output, defensive record and standings for all {N} clubs "
-          f"after {MATCHDAYS} matchdays", fontsize=13.5, color=MUTED, va="center")
-ax_t.plot([0, 1], [-0.12, -0.12], color=INK, lw=1.5, clip_on=False)
+ax_t.text(0, 0.06, f"Points by club, {SEASONS[0]}–{SEASONS[-1]}, and the {LIVE} table after {MATCHDAYS} matchdays",
+          fontsize=13, color=MUTED, va="center")
 
 # Season strip
 ax_se = fig.add_subplot(gs[1, :])
 ax_se.set_xlim(0, 1)
 ax_se.set_ylim(0, 1)
 ax_se.axis("off")
-ax_se.text(0, 0.5, f"SEASON {SEASON}", fontsize=12, fontweight="bold", color=INK, va="center")
+ax_se.text(0, 0.5, f"SEASON {LIVE}/27", fontsize=12, fontweight="bold", color=INK, va="center")
 ax_se.text(0.2, 0.5, f"Matchday {MATCHDAYS} of {SEASON_MATCHDAYS}", fontsize=11,
            color=MUTED, va="center")
-ax_se.add_patch(Rectangle((0.5, 0.36), 0.36, 0.28, fc="#E3E6EB", ec="none"))
-ax_se.add_patch(Rectangle((0.5, 0.36), 0.36 * MATCHDAYS / SEASON_MATCHDAYS, 0.28,
-                          fc=ACCENT, ec="none"))
-ax_se.text(0.88, 0.5, f"{MATCHDAYS / SEASON_MATCHDAYS:.0%} played", fontsize=11,
-           color=MUTED, va="center")
+ax_se.add_patch(Rectangle((0.5, 0.36), 0.36, 0.28, fc=GRID, ec="none"))
+ax_se.add_patch(Rectangle((0.5, 0.36), 0.36 * min(MATCHDAYS, SEASON_MATCHDAYS) / SEASON_MATCHDAYS,
+                          0.28, fc=ACCENT, ec="none"))
+ax_se.text(0.88, 0.5, f"{min(MATCHDAYS, SEASON_MATCHDAYS) / SEASON_MATCHDAYS:.0%} played",
+           fontsize=11, color=MUTED, va="center")
 
-# C2 — insight cards
+# C2 — insight cards from the 2026 standings
+top = cur.iloc[0]
+most = cur.sort_values(["gf", "gd"], ascending=False).iloc[0]
+best_def = cur.sort_values(["ga", "gd"], ascending=[True, False]).iloc[0]
+best_gd = cur.sort_values("gd", ascending=False).iloc[0]
 ax_i = fig.add_subplot(gs[2, :])
 ax_i.set_xlim(0, 4)
 ax_i.set_ylim(0, 1)
 ax_i.axis("off")
 w = 0.94
-card(ax_i, 0.03, w, f"{top.Pts}", "Points — league leader",
-     f"{top.Team}: {top.W}W {top.D}D {top.L}L", accent=True)
-card(ax_i, 1.03, w, f"{most.GF}", "Most goals scored",
-     f"{' & '.join(gf_tied)}: {most.GF / most.P:.2f} per match")
-card(ax_i, 2.03, w, f"{best_def.GA}", "Fewest goals conceded",
-     f"{best_def.Team}: {best_def.GA / best_def.P:.2f} per match")
-card(ax_i, 3.03, w, bm_score, "Biggest margin, one match",
-     f"{bm_win} beat {bm_lose} (MD {bm.md})")
+card(ax_i, 0.03, w, f"{int(top.Pts)}", "Points — league leader",
+     f"{top.team}: {int(top.W)}W {int(top.D)}D {int(top.L)}L", accent=True)
+card(ax_i, 1.03, w, f"{int(most.gf)}", "Most goals scored",
+     f"{most.team}: {most.gf / most.GP:.2f} per match")
+card(ax_i, 2.03, w, f"{int(best_def.ga)}", "Fewest goals conceded",
+     f"{best_def.team}: {best_def.ga / best_def.GP:.2f} per match")
+card(ax_i, 3.03, w, f"{int(best_gd.gd):+d}", "Best goal difference",
+     f"{best_gd.team}: {int(best_gd.gf)} scored, {int(best_gd.ga)} conceded")
 
-# C3 — circular beeswarm
-BADGE_R = 7.6
-LABEL_R = 9.5
-ax_b = fig.add_subplot(gs[3, 0], projection="polar")
-ax_b.set_facecolor("white")
-ax_b.set_theta_zero_location("N")
-ax_b.set_theta_direction(-1)
-ax_b.set_ylim(0, 10.3)
-sector = 2 * np.pi / N
+# C3 — circular dot plot, four seasons
+ax = fig.add_subplot(gs[3, 0], projection="polar")
+ax.set_facecolor(CARD)
+ax.set_theta_zero_location("N")
+ax.set_theta_direction(-1)
+ax.set_ylim(0, YLIM)
+ax.set_xticks([])
+ax.set_yticks([])
+ax.grid(False)
+ax.spines["polar"].set_color(SPOKE)
+ax.set_title(f"C3 · Points by club, {SEASONS[0]}–{SEASONS[-1]}", loc="left", fontsize=13, fontweight="bold",
+             color=INK, pad=30)
 
-ax_b.set_xticks([i * sector for i in range(N)])
-ax_b.set_xticklabels([])
-ax_b.grid(color="#E3E6EB", linewidth=0.8)
-ring_goals = [0, 1, 2, 4, 6]
-ax_b.set_rgrids([rad(g) for g in ring_goals], labels=[str(g) for g in ring_goals],
-                angle=90, fontsize=8.5, color=MUTED)
-ax_b.spines["polar"].set_color("#C9CED6")
+rings = list(range(10, PMAX + 1, 10))
+for t in rings:
+    circle = np.linspace(0, 2 * np.pi, 240)
+    ax.plot(circle, np.full(240, t * K), color=RING, lw=0.9, zorder=0.5)
+for t in rings:
+    for spoke in (0, math.pi / 2, math.pi, 3 * math.pi / 2):
+        ax.text(spoke, t * K, str(t), ha="center", va="center", fontsize=6.5, color=MUTED,
+                zorder=7, bbox=dict(boxstyle="round,pad=0.08", fc=CARD, ec="none"))
 
-for i in range(N):
-    centre = i * sector
-    team_id = T.loc[i, "team"]
-    vals = LM.loc[LM.team == team_id, "gf"].to_numpy()
-    fill, edge = FILL[team_id], EDGE[team_id]
-    for val, grp in pd.Series(vals).groupby(vals):
-        k = len(grp)
-        if k == 1:
-            angs, rads = np.array([centre]), np.array([rad(val)])
-        else:
-            angs = centre + np.linspace(-0.42, 0.42, k) * sector
-            rads = rad(val) + np.resize([0.0, 0.08, -0.08], k)
-        ax_b.scatter(angs, rads, s=34, facecolor=fill, edgecolor=edge,
-                     linewidth=1.0 if fill == "#FFFFFF" else 0.6, zorder=3)
-    mean = vals.mean()
-    arc = np.linspace(centre - 0.38 * sector, centre + 0.38 * sector, 24)
-    ax_b.plot(arc, np.full(24, rad(mean)), color=INK, lw=2.4, zorder=4,
-              solid_capstyle="butt")
-    path = logo_path(NAMES[team_id])
-    if path:
-        ax_b.add_artist(AnnotationBbox(OffsetImage(imread(path), zoom=0.13),
-                                       (centre, BADGE_R), frameon=False, zorder=5))
-    else:
-        ax_b.scatter([centre], [BADGE_R], s=640, facecolor=fill, edgecolor=INK,
-                     linewidth=0.8, zorder=5)
-        ax_b.text(centre, BADGE_R, SHORT[team_id], ha="center", va="center",
-                  fontsize=7.5, fontweight="bold", color=ink_on(fill), zorder=6)
-    ax_b.text(centre, LABEL_R, NAMES[team_id], ha="center", va="center",
-              fontsize=9.5, color=ACCENT if team_id in HIGHLIGHT else INK,
-              fontweight="bold" if team_id in HIGHLIGHT else "normal")
+for q, season in enumerate(SEASONS):
+    clubs = season_table(season)
+    n = len(clubs)
+    angles = swarm(clubs, q)
 
-ax_b.set_title("C3 · Goals scored per match, by club", loc="left", fontsize=13,
-               fontweight="bold", color=INK, pad=20)
-ax_b.text(0.5, -0.04, "Distance from centre = goals scored. Dot = one match. Black arc = average.",
-          transform=ax_b.transAxes, ha="center", fontsize=9, color=MUTED, va="top")
+    if q % 2 == 0:
+        ax.bar(q * QUARTER + QUARTER / 2, PMAX * K + 0.5, width=QUARTER, bottom=0,
+               color="#F1F5F9", linewidth=0, zorder=0)
+    ax.plot([q * QUARTER, q * QUARTER], [0, PMAX * K + 0.5], color=SPOKE, lw=1.0,
+            ls=(0, (3, 3)), zorder=1)
 
-# Club key (right of circle)
+    mean_pts = np.mean([c["Pts"] for c in clubs])
+    arc = np.linspace(q * QUARTER, (q + 1) * QUARTER, 80)
+    ax.plot(arc, np.full(80, ring_value(mean_pts) * K), color=ACCENT, lw=1.6,
+            ls=(0, (4, 2)), zorder=3)
+
+    for k, c in enumerate(clubs):
+        theta = angles[k]
+        r = ring_value(c["Pts"]) * K
+        colour = colour_for(k, n)
+        ax.scatter(theta, r, s=340, c=colour, alpha=0.18, linewidths=0, zorder=4)
+        ax.scatter(theta, r, s=72, c=colour, edgecolors=CARD, linewidths=0.8, zorder=5)
+
+    # leader name sits just outside the outer ring, so it never covers a dot
+    ax.text(angles[0], PMAX * K + 0.3, clubs[0]["team"],
+            ha="center", va="center", fontsize=8, fontweight="bold", color=COL_CHAMP, zorder=6)
+
+    label = season + (" · to date" if season == LIVE else "")
+    ax.text(q * QUARTER + QUARTER / 2, SEASON_R, label, ha="center", va="center",
+            fontsize=12, fontweight="bold", color=INK, zorder=6)
+
+# Club key (right of the circle): colours and what the average line means
 ax_k = fig.add_subplot(gs[3, 1])
-ax_k.set_xlim(0, 1)
-ax_k.set_ylim(0, 1)
 ax_k.axis("off")
-ax_k.text(0.0, 0.985, "Club key · average goals per match", fontsize=12, fontweight="bold",
-          color=INK, va="top")
-for i in range(N):
-    team_id = T.loc[i, "team"]
-    y = 0.93 - i * 0.05
-    fill, edge = FILL[team_id], EDGE[team_id]
-    ax_k.scatter([0.03], [y], s=150, facecolor=fill, edgecolor=edge,
-                 linewidth=1.0 if fill == "#FFFFFF" else 0.6)
-    ax_k.text(0.08, y, f"{i + 1:>2}.  {NAMES[team_id]}", va="center", fontsize=10.5,
-              color=ACCENT if team_id in HIGHLIGHT else INK,
-              fontweight="bold" if team_id in HIGHLIGHT else "normal")
-    vals = LM.loc[LM.team == team_id, "gf"]
-    ax_k.text(0.95, y, f"{vals.mean():.2f}", va="center", ha="right", fontsize=10.5,
-              color=MUTED)
+key_handles = [
+    Line2D([], [], marker="o", ls="", markerfacecolor=COL_CHAMP, markeredgecolor="none",
+           markersize=9, label="Leader"),
+    Line2D([], [], marker="o", ls="", markerfacecolor=COL_CL, markeredgecolor="none",
+           markersize=9, label="Champions League places (2nd–4th)"),
+    Line2D([], [], marker="o", ls="", markerfacecolor=COL_MID, markeredgecolor="none",
+           markersize=9, label="Mid-table"),
+    Line2D([], [], marker="o", ls="", markerfacecolor=COL_REL, markeredgecolor="none",
+           markersize=9, label="Bottom three (16th–18th)"),
+    Line2D([], [], color=ACCENT, lw=1.6, ls="--", label="Season average"),
+]
+leg = ax_k.legend(handles=key_handles, loc="center left", frameon=False, fontsize=10,
+                  title="How to read it", title_fontproperties={"weight": "bold", "size": 12})
+for text in leg.get_texts():
+    text.set_color(INK)
+ax_k.text(0.0, 0.08, "Distance from the centre = points.\nEvery season uses the same scale.\n"
+          "Dots with similar totals are spread sideways.", fontsize=9.5, color=MUTED,
+          va="bottom", transform=ax_k.transAxes)
 
-# C4 — overall standings table
+# C4 — 2026 table
 ax_tb = fig.add_subplot(gs[4, :])
 ax_tb.axis("off")
-ax_tb.set_title("C4 · Overall standings & stats", loc="left", fontsize=13,
-                fontweight="bold", color=INK, pad=12)
+ax_tb.set_title("C4 · Bundesliga 2026 table", loc="left", fontsize=13, fontweight="bold",
+                color=INK, pad=12)
 cols = ["Pos", "Club", "P", "W", "D", "L", "GF", "GA", "GD", "Pts"]
-cell_text = [[r.Pos, r.Team, r.P, r.W, r.D, r.L, r.GF, r.GA, f"{r.GD:+d}", r.Pts]
-             for r in T.itertuples()]
+cell_text = [[int(r.Pos), r.team, int(r.GP), int(r.W), int(r.D), int(r.L), int(r.gf), int(r.ga),
+              f"{int(r.gd):+d}", int(r.Pts)] for r in cur.itertuples()]
 tbl = ax_tb.table(cellText=cell_text, colLabels=cols, cellLoc="center",
                   colWidths=[0.05, 0.22, 0.06, 0.06, 0.06, 0.06, 0.08, 0.08, 0.08, 0.07],
                   bbox=[0, 0, 1, 1])
 tbl.auto_set_font_size(False)
-tbl.set_fontsize(10.5)
+tbl.set_fontsize(10)
 for (row, col), cell in tbl.get_celld().items():
-    cell.set_edgecolor("#E3E6EB")
+    cell.set_edgecolor(GRID)
     cell.set_linewidth(0.6)
     txt = cell.get_text()
     if row == 0:
@@ -333,37 +290,40 @@ for (row, col), cell in tbl.get_celld().items():
         txt.set_color("white")
         txt.set_fontweight("bold")
         continue
-    team_id = T.loc[row - 1, "team"]
-    if team_id in HIGHLIGHT:
-        cell.set_facecolor("#FBE4E8")
+    k = row - 1
+    if k < 3:
+        cell.set_facecolor(HIGHLIGHT_ROW)
         txt.set_fontweight("bold")
+    elif k >= len(cur) - 3:
+        cell.set_facecolor("#FFF1F3")
+        txt.set_color(COL_REL)
     else:
-        cell.set_facecolor("white" if row % 2 else "#F4F5F7")
+        cell.set_facecolor(CARD if row % 2 else "#F8FAFC")
     if col in (1, 9):
         txt.set_fontweight("bold")
 
-# C5 — summary stats strip
+# C5 — summary strip for the 2026 season to date
 ax_k2 = fig.add_subplot(gs[5, :])
-ax_k2.set_xlim(0, 6)
+ax_k2.set_xlim(0, 4)
 ax_k2.set_ylim(0, 1)
 ax_k2.axis("off")
+matches = int(cur["GP"].sum() // 2)
+goals = int(cur["gf"].sum())
+draws = int(cur["D"].sum() // 2)
 stats = [
-    (f"{n_matches}", "Matches played", f"{MATCHDAYS} matchdays × {N // 2} fixtures"),
-    (f"{total_goals}", "Total goals", "all clubs combined"),
-    (f"{goals_pm:.2f}", "Goals per match", "league average"),
-    (f"{home_win:.0f}%", "Home wins", "share of all matches"),
-    (f"{draw_pct:.0f}%", "Draws", "share of all matches"),
-    (f"{clean_sheets}", "Clean sheets", f"team-matches at 0 GA"),
+    (f"{matches}", "Matches played", f"{MATCHDAYS} matchdays × {len(cur) // 2} fixtures"),
+    (f"{goals}", "Total goals", "all clubs combined"),
+    (f"{goals / matches:.2f}", "Goals per match", "season to date"),
+    (f"{draws / matches * 100:.0f}%", "Draws", f"{draws} of {matches} matches"),
 ]
 for i, (v, lab, det) in enumerate(stats):
     card(ax_k2, i + 0.03, 0.94, v, lab, det)
 
-fig.text(0.07, 0.014, f"{SOURCE_NOTE}  ·  Publication date: {PUB_DATE}",
-         fontsize=9, color=MUTED)
+fig.text(0.06, 0.012, f"Source: {os.path.basename(DATA_CSV)}, seasons {SEASONS[0]}–{SEASONS[-1]}. "
+         "Dots sit on the nearest 10-point ring; same scale in every quarter.",
+         fontsize=8.5, style="italic", color=MUTED)
 
-fig.savefig(OUT_PNG, dpi=200, facecolor=BG)
+fig.savefig(OUT_PNG, dpi=300, facecolor=BG)  # same drawing as the PDF, at print resolution
 fig.savefig(OUT_PDF, facecolor=BG)
 print("saved", OUT_PNG, OUT_PDF)
-
-
-
+plt.show()  # opens a window when a GUI backend is active

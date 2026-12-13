@@ -46,4 +46,6 @@ t2026 <- calc_standings(matches_2026) %>%
 
 # Combine all seasons
 t2026$Pos<-as.character(t2026$Pos)
-final_df <- bind_rows(hist_tables, t2025,t2026)
+final_df <- bind_rows(₹, t2025,t2026)
+
+write.csv(final_df, "standings.csv", row.names = FALSE)
