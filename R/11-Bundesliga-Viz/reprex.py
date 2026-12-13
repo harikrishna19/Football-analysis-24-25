@@ -32,7 +32,7 @@ os.makedirs(OUT_DIR, exist_ok=True)
 OUT_PNG = os.path.join(OUT_DIR, "bundesliga_infographic.png")
 OUT_PDF = os.path.join(OUT_DIR, "bundesliga_infographic.pdf")
 
-SEASONS = ["2023", "2024", "2025", "2026"]   # clockwise from the top-right quarter
+SEASONS = ["2022", "2023", "2024", "2025","2026"]   # clockwise from the top-right quarter
 LIVE = "2026"                                 # the season in progress: table and cards use this
 SEASON_MATCHDAYS = 34
 
@@ -141,9 +141,9 @@ def card(ax, x, w, value, label, detail, accent=False):
 
 
 # ---------------------------------------------------------------- figure
-fig = plt.figure(figsize=(14, 23), facecolor=BG)
+fig = plt.figure(figsize=(14, 18), facecolor=BG)
 gs = GridSpec(6, 2, figure=fig,
-              height_ratios=[1.3, 0.5, 1.5, 7.4, 5.6, 1.5],
+              height_ratios=[1.3, 0.5, 1.5, 7.4, 1.6, 1.5],
               width_ratios=[1.6, 1.0],
               hspace=0.3, wspace=0.08,
               left=0.06, right=0.94, top=0.975, bottom=0.04)
@@ -203,6 +203,11 @@ ax.set_xticks([])
 ax.set_yticks([])
 ax.grid(False)
 ax.spines["polar"].set_color(SPOKE)
+# keep the circle round: shrink its cell to a square, centred in the grid cell
+_p = ax.get_position()
+_side = min(_p.width * fig.get_figwidth(), _p.height * fig.get_figheight())
+_w, _h = _side / fig.get_figwidth(), _side / fig.get_figheight()
+ax.set_position([_p.x0 + (_p.width - _w) / 2, _p.y0 + (_p.height - _h) / 2, _w, _h])
 ax.set_title(f"C3 · Points by club, {SEASONS[0]}–{SEASONS[-1]}", loc="left", fontsize=13, fontweight="bold",
              color=INK, pad=30)
 
@@ -215,7 +220,8 @@ for t in rings:
         ax.text(spoke, t * K, str(t), ha="center", va="center", fontsize=6.5, color=MUTED,
                 zorder=7, bbox=dict(boxstyle="round,pad=0.08", fc=CARD, ec="none"))
 
-for q, season in enumerate(SEASONS):
+for q, season in enumerate(SEASONS[0:4]):
+  
     clubs = season_table(season)
     n = len(clubs)
     angles = swarm(clubs, q)
@@ -247,7 +253,7 @@ for q, season in enumerate(SEASONS):
             fontsize=12, fontweight="bold", color=INK, zorder=6)
 
 # Club key (right of the circle): colours and what the average line means
-ax_k = fig.add_subplot(gs[3, 1])
+ax_k = fig.add_subplot(gs[4, :])
 ax_k.axis("off")
 key_handles = [
     Line2D([], [], marker="o", ls="", markerfacecolor=COL_CHAMP, markeredgecolor="none",
@@ -260,27 +266,26 @@ key_handles = [
            markersize=9, label="Bottom three (16th–18th)"),
     Line2D([], [], color=ACCENT, lw=1.6, ls="--", label="Season average"),
 ]
-leg = ax_k.legend(handles=key_handles, loc="center left", frameon=False, fontsize=10,
+leg = ax_k.legend(handles=key_handles, loc="upper left", ncol=5, frameon=False, fontsize=10,
                   title="How to read it", title_fontproperties={"weight": "bold", "size": 12})
 for text in leg.get_texts():
     text.set_color(INK)
-ax_k.text(0.0, 0.08, "Distance from the centre = points.\nEvery season uses the same scale.\n"
+ax_k.text(0.0, 0.0, "Distance from the centre = points. Every season uses the same scale. "
           "Dots with similar totals are spread sideways.", fontsize=9.5, color=MUTED,
           va="bottom", transform=ax_k.transAxes)
 
 # C4 — 2026 table
-ax_tb = fig.add_subplot(gs[4, :])
+ax_tb = fig.add_subplot(gs[3, 1])
 ax_tb.axis("off")
 ax_tb.set_title("C4 · Bundesliga 2026 table", loc="left", fontsize=13, fontweight="bold",
                 color=INK, pad=12)
-cols = ["Pos", "Club", "P", "W", "D", "L", "GF", "GA", "GD", "Pts"]
-cell_text = [[int(r.Pos), r.team, int(r.GP), int(r.W), int(r.D), int(r.L), int(r.gf), int(r.ga),
-              f"{int(r.gd):+d}", int(r.Pts)] for r in cur.itertuples()]
+cols = ["Pos", "Club", "Pts"]
+cell_text = [[int(r.Pos), r.team, int(r.Pts)] for r in cur.itertuples()]
 tbl = ax_tb.table(cellText=cell_text, colLabels=cols, cellLoc="center",
-                  colWidths=[0.05, 0.22, 0.06, 0.06, 0.06, 0.06, 0.08, 0.08, 0.08, 0.07],
+                  colWidths=[0.14, 0.66, 0.20],
                   bbox=[0, 0, 1, 1])
 tbl.auto_set_font_size(False)
-tbl.set_fontsize(10)
+tbl.set_fontsize(11)
 for (row, col), cell in tbl.get_celld().items():
     cell.set_edgecolor(GRID)
     cell.set_linewidth(0.6)
@@ -299,7 +304,7 @@ for (row, col), cell in tbl.get_celld().items():
         txt.set_color(COL_REL)
     else:
         cell.set_facecolor(CARD if row % 2 else "#F8FAFC")
-    if col in (1, 9):
+    if col in (1, 2):
         txt.set_fontweight("bold")
 
 # C5 — summary strip for the 2026 season to date
