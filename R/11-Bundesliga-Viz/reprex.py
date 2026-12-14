@@ -34,10 +34,10 @@ SHIELD = Path([(-0.6, 0.7), (0.6, 0.7), (0.6, 0.05), (0.0, -0.7), (-0.6, 0.05), 
 # ---------------------------------------------------------------- settings
 OUT_DIR = sys.argv[1] if len(sys.argv) > 1 else "."
 DATA_CSV = sys.argv[3] if len(sys.argv) > 3 else "standings.csv"
-result = subprocess.run(
-    ["Rscript", "pull_data.R"],
-    capture_output=True, text=True, check=True
-)
+ result = subprocess.run(
+     ["Rscript", "pull_data.R"],
+     capture_output=True, text=True, check=True
+ )
 print(result.stdout)  # R's console output, if you want it
 os.makedirs(OUT_DIR, exist_ok=True)
 OUT_PNG = os.path.join(OUT_DIR, "bundesliga_infographic.png")
@@ -289,7 +289,8 @@ rings = list(range(10, PMAX + 1, 10))
 for t in rings:
     circle = np.linspace(0, 2 * np.pi, 240)
     ax.plot(circle, np.full(240, t * K), color=RING, lw=0.9, zorder=0.5)
-for t in rings:
+    
+for t in range(20, PMAX + 1, 20):   # 20, 40, 60, 80, 100 on every spoke
     for spoke in (0, math.pi / 2, math.pi, 3 * math.pi / 2):
         ax.text(spoke, t * K, str(t), ha="center", va="center", fontsize=FS_TICK, color=MUTED,
                 zorder=7, bbox=dict(boxstyle="round,pad=0.08", fc=CARD, ec="none"))
