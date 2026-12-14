@@ -73,7 +73,7 @@ HIGHLIGHT_ROW = "#EEF2FF"
 ROSE_ROW = "#FFF1F3"
 
 # Inter if installed, otherwise DejaVu Sans (matplotlib uses the first font it finds)
-plt.rcParams.update({"font.family": ["DejaVu Sans"]})
+plt.rcParams.update({"font.family": ["Inter", "DejaVu Sans"]})
 
 # ---------------------------------------------------------------- data
 if not os.path.exists(DATA_CSV):
@@ -85,6 +85,10 @@ missing = [c for c in REQUIRED if c not in df.columns]
 if missing:
     sys.exit(f"Missing columns in {DATA_CSV}: {missing}")
 df["team"] = df["team"].astype(str).str.strip()
+# proper club spellings for the publication (the CSV uses transliterated names)
+NAME_MAP = {"Bayern Munchen": "Bayern München", "Bor. Moenchengladbach": "Bor. Mönchengladbach",
+            "1. FC Koeln": "1. FC Köln", "SC Paderborn 07": "SC Paderborn 07"}
+df["team"] = df["team"].replace(NAME_MAP)
 df["Season"] = df["Season"].astype(str).str.strip()
 df = df[df["Season"].isin(ALL_SEASONS)]
 absent = [s for s in ALL_SEASONS if s not in set(df["Season"])]
@@ -96,8 +100,8 @@ MATCHDAYS = int(cur["GP"].max())
 
 PMAX = int(np.ceil((df["Pts"].max() + 5) / 10) * 10)   # outer ring, shared by all seasons
 K = 0.08                                               # radius per point, same for every season
-SEASON_R = PMAX * K + 1.4
-YLIM = SEASON_R + 0.8
+SEASON_R = PMAX * K + 3.8  # season labels (two lines) sit clear of the leader name and gap label
+YLIM = SEASON_R + 0.6
 QUARTER = math.pi / 2
 HALF_SPREAD = math.radians(24)
 MIN_DIST = 0.34
@@ -110,8 +114,8 @@ def sname(season):
 
 
 def ring_value(points):
-    """Snap a points total to its ring: the nearest multiple of 10 (exact 5s go to the even ten)."""
-    return round(points / 10) * 10
+    """Exact points total, no snapping: 72 sits between the 70 and 80 rings, at 72."""
+    return points
 
 
 def season_table(season):
@@ -204,7 +208,7 @@ def style_table(tbl, ncols, top_rows=0, bottom_rows=0, bold_cols=()):
 fig = plt.figure(figsize=(14, 18), facecolor=BG)
 gs = GridSpec(6, 2, figure=fig,
               height_ratios=[1.6, 0.5, 1.5, 7.4, 4.0, 2.2],
-              width_ratios=[1.6, 1.0],
+              width_ratios=[2.0, 1.0],
               hspace=0.32, wspace=0.08,
               left=0.06, right=0.94, top=0.975, bottom=0.035)
 
@@ -302,41 +306,32 @@ for q, season in enumerate(HIST):
             ls=(0, (3, 3)), zorder=1)
 
     mean_pts = np.mean([c["Pts"] for c in clubs])
-    arc = np.linspace(q * QUARTER, (q + 1) * QUARTER, 80)
-    ax.plot(arc, np.full(80, ring_value(mean_pts) * K), color=ACCENT, lw=1.6,
-            ls=(0, (4, 2)), zorder=3)
 
     for k, c in enumerate(clubs):
         theta = angles[k]
         r = ring_value(c["Pts"]) * K
         colour = colour_for(k, n)
-        ax.scatter(theta, r, s=340, c=colour, alpha=0.18, linewidths=0, zorder=4)
-        ax.scatter(theta, r, s=72, c=colour, edgecolors=CARD, linewidths=0.8, zorder=5)
+        ax.scatter(theta, r, s=90, c=colour, alpha=0.12, linewidths=0, zorder=4)
+        ax.scatter(theta, r, s=22, c=colour, edgecolors=INK, linewidths=0.4, zorder=5)
 
     # top two: ring both dots, join them, and label the points gap on the join
-    a, b, pts_gap, _ = top_two(season)
+    a, b, pts_gap, gd_gap = top_two(season)
     th0, r0 = angles[0], ring_value(clubs[0]["Pts"]) * K
     th1, r1 = angles[1], ring_value(clubs[1]["Pts"]) * K
     x0, y0 = r0 * math.sin(th0), r0 * math.cos(th0)
     x1, y1 = r1 * math.sin(th1), r1 * math.cos(th1)
-    for th, r in ((th0, r0), (th1, r1)):
-        ax.scatter(th, r, s=260, facecolors="none", edgecolors=INK, linewidths=1.4, zorder=6)
     # shield on the champion (the season's leader)
     ax.scatter(th0, r0, marker=SHIELD, s=190, c=COL_CHAMP, edgecolors=INK, linewidths=0.8, zorder=7)
-    xs, ys = np.linspace(x0, x1, 60), np.linspace(y0, y1, 60)
-    ax.plot(np.arctan2(xs, ys), np.hypot(xs, ys), color=INK, lw=1.2, zorder=5.5)
     mx, my = (x0 + x1) / 2, (y0 + y1) / 2
-    lab_r = math.hypot(mx, my) + 0.7  # sit just outside the pair, clear of the dots
-    unit = "pt" if pts_gap == 1 else "pts"
-    ax.text(math.atan2(mx, my), lab_r, f"+{pts_gap} {unit}", ha="center", va="center",
-            fontsize=FS_SMALL, fontweight="bold", color=INK, zorder=8,
-            bbox=dict(boxstyle="round,pad=0.2", fc=CARD, ec=INK, lw=0.8))
+    # one label outside the outer ring: champion name, then the gap to the runner-up
+    ax.text(angles[0], PMAX * K + 0.9, f"{clubs[0]['team']}\n+{pts_gap} pts · GD {gd_gap:+d}",
+            ha="center", va="center", fontsize=FS_SMALL, fontweight="bold", color=INK,
+            linespacing=1.3, zorder=8,
+            bbox=dict(boxstyle="round,pad=0.25", fc=CARD, ec=COL_CHAMP, lw=0.9))
 
-    # leader name sits just outside the outer ring, so it never covers a dot
-    ax.text(angles[0], PMAX * K + 0.3, clubs[0]["team"],
-            ha="center", va="center", fontsize=FS_SMALL, fontweight="bold", color=COL_CHAMP, zorder=6)
 
-    ax.text(q * QUARTER + QUARTER / 2, SEASON_R, sname(season), ha="center", va="center",
+    ax.text(q * QUARTER + QUARTER / 2, SEASON_R, f"{sname(season)}\navg {mean_pts:.0f} pts",
+            ha="center", va="center", linespacing=1.3,
             fontsize=FS_KICK, fontweight="bold", color=INK, zorder=6)
 
 # C4 — current table (Pos, Club, Pts), top two highlighted
@@ -403,23 +398,20 @@ ax_gt.text(0, 0.02, "Pts gap = 1st minus 2nd points. GD gap = 1st minus 2nd goal
 # Key (full width)
 ax_k = fig.add_subplot(gs[5, :])
 ax_k.axis("off")
+# Legend stacked down the left side of the circle
 key_handles = [
-    Line2D([], [], marker="o", ls="", markerfacecolor=COL_CHAMP, markeredgecolor="none",
-           markersize=9, label="Leader"),
-    Line2D([], [], marker="o", ls="", markerfacecolor=COL_CL, markeredgecolor="none",
-           markersize=9, label="Champions League places (2nd–4th)"),
-    Line2D([], [], marker="o", ls="", markerfacecolor=COL_MID, markeredgecolor="none",
-           markersize=9, label="Mid-table"),
-    Line2D([], [], marker="o", ls="", markerfacecolor=COL_REL, markeredgecolor="none",
-           markersize=9, label="Bottom three (16th–18th)"),
-    Line2D([], [], color=ACCENT, lw=1.6, ls="--", label="Season average"),
-    Line2D([], [], color=INK, lw=1.2, label="Leader–runner-up gap (pts)"),
     Line2D([], [], marker=SHIELD, ls="", markerfacecolor=COL_CHAMP, markeredgecolor=INK,
-           markersize=11, label="Champion (season leader)"),
+           markersize=11, label="CHAMPION"),
+    Line2D([], [], marker="o", ls="", markerfacecolor=COL_CL, markeredgecolor="none",
+           markersize=9, label="CHAMPIONS 2–4"),
+    Line2D([], [], marker="o", ls="", markerfacecolor=COL_MID, markeredgecolor="none",
+           markersize=9, label="MID TABLE"),
+    Line2D([], [], marker="o", ls="", markerfacecolor=COL_REL, markeredgecolor="none",
+           markersize=9, label="RELEGATION"),
 ]
-leg = ax_k.legend(handles=key_handles, loc="upper left", ncol=3, frameon=False,
-                  fontsize=FS_LABEL, title="How to read it",
-                  title_fontproperties={"weight": "bold", "size": FS_HEAD})
+leg = fig.legend(handles=key_handles, loc="center left", bbox_to_anchor=(0.01, 0.6),
+           frameon=False, fontsize=FS_LABEL, labelspacing=1.1, handletextpad=0.8,
+           title="HOW TO READ IT", title_fontproperties={"weight": "bold", "size": FS_HEAD})
 for text in leg.get_texts():
     text.set_color(INK)
 ax_k.text(0.0, 0.0, "Distance from the centre = points. Every season uses the same scale. "
@@ -427,10 +419,10 @@ ax_k.text(0.0, 0.0, "Distance from the centre = points. Every season uses the sa
           va="bottom", transform=ax_k.transAxes)
 
 fig.text(0.06, 0.012, f"Source: {os.path.basename(DATA_CSV)}, seasons {sname(ALL_SEASONS[0])} to "
-         f"{sname(LIVE)}. Dots sit on the nearest 10-point ring; same scale in every quarter.",
+         f"{sname(LIVE)}. Dots sit at their exact points total; rings every 10 points; same scale in every quarter.",
          fontsize=FS_SMALL, style="italic", color=MUTED)
 
 fig.savefig(OUT_PNG, dpi=300, facecolor=BG)  # same drawing as the PDF, at print resolution
-# fig.savefig(OUT_PDF, facecolor=BG)
-# print("saved", OUT_PNG, OUT_PDF)
+fig.savefig(OUT_PDF, facecolor=BG)
+print("saved", OUT_PNG, OUT_PDF)
 plt.show()  # opens a window when a GUI backend is active
