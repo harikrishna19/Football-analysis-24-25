@@ -42,7 +42,6 @@ result = subprocess.run(
 print(result.stdout)  # R's console output, if you want it
 os.makedirs(OUT_DIR, exist_ok=True)
 OUT_PNG = os.path.join(OUT_DIR, "bundesliga_infographic.png")
-OUT_PDF = os.path.join(OUT_DIR, "bundesliga_infographic.pdf")
 
 ALL_SEASONS = ["2022", "2023", "2024", "2025", "2026"]
 LIVE = "2026"                                             # season in progress
@@ -69,6 +68,8 @@ COL_CHAMP = "#D97706"
 COL_CL = "#0F9D8A"
 COL_MID = "#94A3B8"
 COL_REL = "#E11D48"
+COL_EUR = "#0EA5E9"     # European qualification (5th–6th)
+COL_PO = "#FCA5A5"      # relegation play-off (16th), light red
 ACCENT = "#4F46E5"
 HIGHLIGHT_ROW = "#EEF2FF"
 ROSE_ROW = "#FFF1F3"
@@ -160,23 +161,25 @@ def swarm(clubs, q):
 
 def colour_for(k, n):
     if k == 0:
-        return COL_CHAMP
-    if k <= 3:
-        return COL_CL
-    if k >= n - 3:
-        return COL_REL
-    return COL_MID
+        return COL_CHAMP            # 1st
+    if k <= 5:
+        return COL_CL               # 2nd–6th, European places
+    if k == n - 3:
+        return COL_PO               # 16th, play-off
+    if k >= n - 2:
+        return COL_REL              # 17th–18th, automatic relegation
+    return COL_MID                  # 7th–15th
 
 
 def card(ax, x, w, value, label, detail, accent=False):
     ax.add_patch(FancyBboxPatch((x, 0.04), w, 0.92, boxstyle="square,pad=0",
                                 fc="white", ec=GRID, lw=1))
     ax.add_patch(FancyBboxPatch((x, 0.04), 0.012, 0.92, boxstyle="square,pad=0",
-                                fc=ACCENT, ec="none"))
+                                fc="#EF5350", ec="none"))
     ax.text(x + 0.03, 0.72, value, fontsize=FS_BIG, fontweight="bold",
-            color=ACCENT if accent else INK, va="center")
+            color="#EF5350", va="center")
     ax.text(x + 0.03, 0.44, label, fontsize=FS_LABEL, fontweight="bold", color=INK, va="center")
-    ax.text(x + 0.03, 0.2, detail, fontsize=FS_SMALL, color=MUTED, va="center")
+    ax.text(x + 0.03, 0.2, detail, fontsize=FS_SMALL, color=MUTED, va="center",fontweight="bold")
 
 
 def style_table(tbl, ncols, top_rows=0, bottom_rows=0, bold_cols=()):
@@ -195,7 +198,6 @@ def style_table(tbl, ncols, top_rows=0, bottom_rows=0, bold_cols=()):
         k = row - 1
         if k < top_rows:
             cell.set_facecolor(HIGHLIGHT_ROW)
-            txt.set_fontweight("bold")
         elif bottom_rows and k >= n_rows - bottom_rows:
             cell.set_facecolor(ROSE_ROW)
             txt.set_color(COL_REL)
@@ -209,73 +211,84 @@ def style_table(tbl, ncols, top_rows=0, bottom_rows=0, bold_cols=()):
 fig = plt.figure(figsize=(13, 12.6), facecolor=BG)
 # rows: 0 title, 1 KPI cards, 2 legend (above C3), 3 chart + table, 4 reading note (left) + captions (right)
 gs = GridSpec(5, 2, figure=fig,
-              height_ratios=[1.15, 1.25, 0.75, 6.4, 0.55],
+              height_ratios=[1.2, 1.2, 1.0, 6.4, 0.95],
               width_ratios=[2.0, 1.0],
-              hspace=0.30, wspace=0.07,
-              left=0.055, right=0.945, top=0.975, bottom=0.04)
+              hspace=0.20, wspace=0.07,
+              left=0.085, right=0.945, top=0.975, bottom=0.04)
 
-GREEN, RED = "#15803D", "#B91C1C"
+GREEN, "#EF5350" = "#15803D", "#B91C1C"
 
 def sign_col(v):
-    return GREEN if v >= 0 else RED
+    return GREEN if v >= 0 else "#EF5350"
 
-# title block: title, then the narrative as the subtitle
+# title block: title, then the three supporting lines
 ax_t = fig.add_subplot(gs[0, :])
 ax_t.set_xlim(0, 1)
 ax_t.set_ylim(0, 1)
-ax_t.text(0, 0.08, "Close title races in 2022/23, Alonso's unbeaten 2023/24, Bayern dominance since",
-          fontsize=FS_LABEL + 1, color=MUTED, va="center")
 ax_t.axis("off")
-ax_t.text(0, 0.90, f"BUNDESLIGA  ·  MATCHDAY {MATCHDAYS} (TO DATE)",
-          fontsize=FS_KICK, color=ACCENT, fontweight="bold", va="center")
-ax_t.text(0, 0.56, f"Bundesliga over the years ({sname(ALL_SEASONS[0])} – {sname(LIVE)})",
-          fontsize=FS_TITLE, fontweight="bold", color=INK, va="center")
-ax_t.set_ylim(0, 1)
 
-# logo: your own file (bundesliga_logo.png next to the script) if present, else a text badge
-LOGO_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "bundesliga_logo.png")
-if os.path.exists(LOGO_PATH):
-    ax_logo = fig.add_axes([0.82, 0.93, 0.13, 0.06])
-    ax_logo.imshow(plt.imread(LOGO_PATH))
-    ax_logo.axis("off")
-else:
-    ax_t.text(1.0, 0.56, "BUNDESLIGA", ha="right", va="center", fontsize=FS_HEAD,
-              fontweight="bold", color="white",
-              bbox=dict(boxstyle="round,pad=0.6", fc=INK, ec="none"))
+# Header
+ax_t.text(0, 0.84,
+          f"Bundesliga over the years ({sname(ALL_SEASONS[0])} – Ongoing Season)",
+          fontsize=20,
+          fontfamily="Verdana",
+          fontweight="bold",
+          color="#111111",
+          va="center")
+
+# Storytelling lines
+ax_t.text(0, 0.54,
+          "Four seasons. Bayern's reign. Leverkusen's revolution.",   fontfamily="Verdana",
+          fontsize=FS_HEAD, color="black", va="center")
+
+ax_t.text(0, 0.34,
+          "Three seasons of double-digit leads. Only 2022/23 kept the title race close.",
+          fontsize=FS_HEAD, color="black", va="center",   fontfamily="Verdana")
+
+ax_t.text(0, 0.14,
+          "Could 2026/27 bring four genuine contenders for the crown?",
+          fontsize=FS_HEAD, color="black", va="center",   fontfamily="Verdana")
+
+# Bundesliga badge
+ax_t.text(1.0, 0.84, "BUNDESLIGA",
+          ha="right", va="center",
+          fontsize=FS_HEAD, fontweight="bold", color="white",
+          bbox=dict(boxstyle="round,pad=0.6", fc=INK, ec="none"))
+
 
 # KPI cards
 gap_1_4 = int(cur.loc[0, "Pts"] - cur.loc[3, "Pts"])   # 1st vs 4th, from the live table
 ax_i = fig.add_subplot(gs[1, :])
-ax_i.set_xlim(0, 4)
+ax_i.set_xlim(-0.03, 4)
 ax_i.set_ylim(0, 1)
 ax_i.axis("off")
-w = 0.94
-card(ax_i, 0.03, w, "122", "Bayern's goals, 2025/26",
+w = 0.97
+card(ax_i, 0.0, w, "122", "Bayern's goals, 2025/26",
      "Most in Bundesliga history (club record)")
-card(ax_i, 1.03, w, "0 pts", "Bayern vs Dortmund, 2022/23",
+card(ax_i, 1.0, w, "0 Points", "Bayern vs Dortmund, 2022/23",
      "Level on 71 pts; GD +54 vs +39")
-card(ax_i, 2.03, w, "0", "Leverkusen losses, 2023/24",
+card(ax_i, 2.0, w, "0 Losses", "Leverkusen losses, 2023/24",
      "Alonso's unbeaten title season")
-card(ax_i, 3.03, w, f"{gap_1_4} pts", "1st vs 4th, today",
+card(ax_i, 3.0, w, f"{gap_1_4} Points", "1st vs 4th,Currrent season",
      f"After {MATCHDAYS} matchdays: a four-horse race?", accent=True)
 
 # legend, above the C3 plot
 ax_k = fig.add_subplot(gs[2, 0])
 ax_k.axis("off")
 key_handles = [
-    Line2D([], [], marker="o", ls="", markerfacecolor=COL_CHAMP, markeredgecolor="none",
-           markersize=9, label="Leader"),
-    Line2D([], [], marker="o", ls="", markerfacecolor=COL_CL, markeredgecolor="none",
-           markersize=9, label="Champions League places (2nd–4th)"),
-    Line2D([], [], marker="o", ls="", markerfacecolor=COL_MID, markeredgecolor="none",
-           markersize=9, label="Mid-table"),
-    Line2D([], [], marker="o", ls="", markerfacecolor=COL_REL, markeredgecolor="none",
-           markersize=9, label="Bottom three (16th–18th)"),
     Line2D([], [], marker=SHIELD, ls="", markerfacecolor=COL_CHAMP, markeredgecolor=INK,
-           markersize=11, label="Champion (season leader)"),
+           markersize=11, label="1: Champions"),
+    Line2D([], [], marker="o", ls="", markerfacecolor=COL_CL, markeredgecolor="none",
+           markersize=9, label="2–6: European places"),
+    Line2D([], [], marker="o", ls="", markerfacecolor=COL_MID, markeredgecolor="none",
+           markersize=9, label="7–15: Mid-table"),
+    Line2D([], [], marker="o", ls="", markerfacecolor=COL_PO, markeredgecolor="none",
+           markersize=9, label="16: Relegation play-off"),
+    Line2D([], [], marker="o", ls="", markerfacecolor=COL_REL, markeredgecolor="none",
+           markersize=9, label="17–18: Automatic relegation"),
 ]
 leg = ax_k.legend(handles=key_handles, loc="lower left", ncol=2, frameon=False,
-                  fontsize=FS_LABEL, title="How to read it",
+                  fontsize=FS_LABEL + 1, title="",
                   title_fontproperties={"weight": "bold", "size": FS_LABEL + 1},
                   bbox_to_anchor=(0.0, 0.0), handletextpad=0.4, columnspacing=1.6)
 for text in leg.get_texts():
@@ -284,11 +297,11 @@ for text in leg.get_texts():
 # C3 — horizontal beeswarm: one row per completed season, x-axis = points
 ax = fig.add_subplot(gs[3, 0])
 ax.set_facecolor(CARD)
-ax.set_title(f"Points by club, {sname(HIST[0])} to {sname(HIST[-1])}", loc="left",
+ax.set_title(f"Points by Seasons, {sname(HIST[0])} to {sname(HIST[-1])}", loc="left",
              fontsize=FS_HEAD, fontweight="bold", color=INK, pad=12)
 
 n_rows = len(HIST)
-XMIN, XMAX = -2, PMAX + 34          # right-hand room for each row's champion and gap text
+XMIN, XMAX = -2, PMAX + 44          # right-hand room for each row's champion and gap text
 ax.set_xlim(XMIN, XMAX)
 ax.set_ylim(-0.6, n_rows - 0.4)
 ax.invert_yaxis()                    # first season at the top
@@ -349,20 +362,20 @@ for i, season in enumerate(HIST):
 
     # right-hand labels: average above the club name, then the gaps in green (+) or red (-)
     tx = PMAX + 3
-    ax.text(tx, yc - 0.27, f"avg {mean_pts:.0f} pts", ha="left", va="center",
-            fontsize=FS_TICK + 0.5, color=MUTED)
+    ax.text(tx, yc - 0.27, f"Average Points {mean_pts:.0f} pts", ha="left", va="center",
+            fontsize=FS_LABEL - 0.5, color=MUTED,fontweight="bold")
     ax.text(tx, yc, clubs[0]["team"], ha="left", va="center",
-            fontsize=FS_SMALL, fontweight="bold", color=INK)
+            fontsize=FS_LABEL + 1, fontweight="normal", color=INK)
     ax.text(tx, yc + 0.27, f"+{pts_gap} pts", ha="left", va="center",
-            fontsize=FS_SMALL, fontweight="bold", color=sign_col(pts_gap))
-    ax.text(tx + 15, yc + 0.27, f"GD {gd_gap:+d}", ha="left", va="center",
-            fontsize=FS_SMALL, fontweight="bold", color=sign_col(gd_gap))
+            fontsize=FS_LABEL, fontweight="bold", color=sign_col(pts_gap))
+    ax.text(tx + 19, yc + 0.27, f"GD {gd_gap:+d}", ha="left", va="center",
+            fontsize=FS_LABEL, fontweight="bold", color=sign_col(gd_gap))
 
 ax.set_yticks(yticks)
-ax.set_yticklabels(ylabels, fontsize=FS_LABEL, fontweight="bold", color=INK)
+ax.set_yticklabels(ylabels, fontsize=FS_LABEL + 2, fontweight="bold", color=INK)
 ax.set_xticks(range(0, PMAX + 1, 10))
-ax.set_xticklabels([str(t) for t in range(0, PMAX + 1, 10)], fontsize=FS_SMALL, color=MUTED)
-ax.set_xlabel("Points", fontsize=FS_LABEL, color=MUTED)
+ax.set_xticklabels([str(t) for t in range(0, PMAX + 1, 10)], fontsize=FS_LABEL, color=MUTED)
+ax.set_xlabel("Points", fontsize=FS_LABEL + 2, color=MUTED)
 ax.tick_params(axis="y", length=0)
 for side in ("top", "right", "left"):
     ax.spines[side].set_visible(False)
@@ -370,28 +383,22 @@ for side in ("top", "right", "left"):
 # 2026/27 table (Pos, Club, Pts), top two highlighted
 ax_tb = fig.add_subplot(gs[3, 1])
 ax_tb.axis("off")
-ax_tb.set_title(f"{sname(LIVE)} table", loc="left", fontsize=FS_HEAD,
-                fontweight="bold", color=INK, pad=12)
+ax_tb.set_title(f"{sname(LIVE)} table:Ongoing Season", loc="left", fontsize=FS_HEAD,
+                fontweight="bold", color="black", pad=12)
 cols = ["Pos", "Club", "Pts"]
 cell_text = [[int(r.Pos), r.team, int(r.Pts)] for r in cur.itertuples()]
 tbl = ax_tb.table(cellText=cell_text, colLabels=cols, cellLoc="center",
                   colWidths=[0.14, 0.66, 0.20], bbox=[0, 0, 1, 1])
 tbl.auto_set_font_size(False)
 tbl.set_fontsize(FS_LABEL + 1)
-style_table(tbl, 3, top_rows=2, bottom_rows=3, bold_cols=(1, 2))
+style_table(tbl, 3, top_rows=2, bottom_rows=0, bold_cols=(2,))
 
-# reading note, under the plot
+# caption block, directly under the plot: reading note, then source and credit (all black)
 ax_n = fig.add_subplot(gs[4, 0])
 ax_n.axis("off")
-ax_n.text(0.0, 0.98, "Across = points (same scale in every row). Dots with similar totals are "
-          "spread up and down. Green = positive gap, red = negative.",
-          fontsize=FS_SMALL, color=MUTED, va="top", wrap=True)
+ax_n.text(1.0, 1.16, "Source:engsoccerdata Viz:Hari Krishna",
+          fontsize=12, color="black", va="top",fontweight="bold",fontfamily="Inter")
 
-fig.text(0.06, 0.012, f"Source: {os.path.basename(DATA_CSV)}, seasons {sname(ALL_SEASONS[0])} to "
-         f"{sname(LIVE)}. Dots sit at their exact points total; grid lines every 10 points; same scale in every row.",
-         fontsize=FS_SMALL, style="italic", color=MUTED)
-
-fig.savefig(OUT_PNG, dpi=300, facecolor=BG)  # same drawing as the PDF, at print resolution
-fig.savefig(OUT_PDF, facecolor=BG)
-print("saved", OUT_PNG, OUT_PDF)
+fig.savefig(OUT_PNG, dpi=400, facecolor=BG)  # same drawing as the PDF, at print resolution
 plt.show()  # opens a window when a GUI backend is active
+
