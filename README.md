@@ -61,3 +61,7 @@ Refer the following repo for this project: [Posit Table Submission](https://gith
 # 10. The State of the Premier League:2026/27
 
 ![](images/pl_stats.png)
+
+# 11. Bundesliga Over the Years (2022/23-2026/27)
+
+![](images/bundesliga_infographic.png)
