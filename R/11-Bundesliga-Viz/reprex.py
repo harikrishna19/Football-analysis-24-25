@@ -216,7 +216,7 @@ gs = GridSpec(5, 2, figure=fig,
               hspace=0.20, wspace=0.07,
               left=0.085, right=0.945, top=0.975, bottom=0.04)
 
-GREEN, "#EF5350" = "#15803D", "#B91C1C"
+
 
 def sign_col(v):
     return GREEN if v >= 0 else "#EF5350"
@@ -366,9 +366,9 @@ for i, season in enumerate(HIST):
             fontsize=FS_LABEL - 0.5, color=MUTED,fontweight="bold")
     ax.text(tx, yc, clubs[0]["team"], ha="left", va="center",
             fontsize=FS_LABEL + 1, fontweight="normal", color=INK)
-    ax.text(tx, yc + 0.27, f"+{pts_gap} pts", ha="left", va="center",
+    ax.text(tx, yc + 0.27, f"Title Gap +{pts_gap} pts", ha="left", va="center",
             fontsize=FS_LABEL, fontweight="bold", color=sign_col(pts_gap))
-    ax.text(tx + 19, yc + 0.27, f"GD {gd_gap:+d}", ha="left", va="center",
+    ax.text(tx + 24, yc + 0.27, f"GD {gd_gap:+d}", ha="left", va="center",
             fontsize=FS_LABEL, fontweight="bold", color=sign_col(gd_gap))
 
 ax.set_yticks(yticks)
@@ -396,8 +396,16 @@ style_table(tbl, 3, top_rows=2, bottom_rows=0, bold_cols=(2,))
 # caption block, directly under the plot: reading note, then source and credit (all black)
 ax_n = fig.add_subplot(gs[4, 0])
 ax_n.axis("off")
-ax_n.text(1.0, 1.16, "Source:engsoccerdata Viz:Hari Krishna",
-          fontsize=12, color="black", va="top",fontweight="bold",fontfamily="Inter")
+ax_n.text(
+    1.57, 1.16,
+    "DATA: engsoccerdata  •  VIZ: HARI KRISHNA",
+    fontsize=10,
+    color="#222222",
+    va="top",
+    ha="right",
+    fontfamily="DejaVu Sans",
+    fontweight="bold"
+)
 
 fig.savefig(OUT_PNG, dpi=400, facecolor=BG)  # same drawing as the PDF, at print resolution
 plt.show()  # opens a window when a GUI backend is active
